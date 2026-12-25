@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>إدارة المستحقات والدفعات — LocalDB</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Kufi Arabic", sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+  <!-- الشريط العلوي -->
+  <header class="bg-slate-900 text-white sticky top-0 z-20 shadow">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-bold">إدارة المستحقات والدفعات</h1>
+        <p class="text-xs text-slate-300" id="dbCounters">الأشخاص: 0 | المستحقات: 0 | الدفعات: 0</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnOpenAddPerson" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition">
+          + إضافة شخص
+        </button>
+        <button id="btnRunAutoTest" class="bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold px-3 py-2 rounded-lg transition">
+          تشغيل اختبار آلي شامل
+        </button>
+        <button id="btnResetDB" class="bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
+          تفريغ القاعدة
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- تقرير الاختبار الآلي -->
+    <section id="testReportBox" class="hidden bg-white border border-amber-300 rounded-xl p-4 shadow-sm">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-bold text-amber-900">نتيجة الاختبار الآلي المتتابع</h2>
+        <button id="btnCloseTestReport" class="text-xs text-slate-500 hover:text-slate-800">إغلاق</button>
+      </div>
+      <ul id="testReportList" class="space-y-1.5 text-sm"></ul>
+    </section>
+
+    <!-- بطاقات الملخص الإجمالي -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">إجمالي المستحقات</div>
+        <div id="sumDues" class="text-2xl font-bold text-slate-900 mt-1">0.00</div>
+      </div>
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">إجمالي المدفوعات</div>
+        <div id="sumPayments" class="text-2xl font-bold text-emerald-700 mt-1">0.00</div>
+      </div>
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">الرصيد المتبقي الكلي</div>
+        <div id="sumRemaining" class="text-2xl font-bold text-rose-700 mt-1">0.00</div>
+      </div>
+    </section>
+
+    <!-- شريط البحث وقائمة الأشخاص -->
+    <section id="personsView" class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-base font-bold">قائمة الأشخاص (Local Table: persons)</h2>
+        <input id="searchInput" type="text" placeholder="ابحث بالاسم أو الهاتف..."
+               class="w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-right border-collapse">
+          <thead>
+            <tr class="bg-slate-50 text-slate-600 border-b">
+              <th class="p-3">الاسم</th>
+              <th class="p-3">الهاتف</th>
+              <th class="p-3">المستحقات</th>
+              <th class="p-3">المدفوعات</th>
+              <th class="p-3">المتبقي</th>
+              <th class="p-3">الإجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="personsTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- واجهة ملف الشخص -->
+    <section id="personProfileView" class="hidden bg-white rounded-xl p-5 shadow-sm border border-slate-200 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        <div>
+          <button id="btnBackToList" class="text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-3 py-1.5 rounded-lg mb-2">
+            ← العودة لقائمة الأشخاص
+          </button>
+          <h2 id="profileName" class="text-xl font-bold"></h2>
+          <p id="profilePhone" class="text-sm text-slate-500"></p>
+        </div>
+        <div class="grid grid-cols-3 gap-3 text-center">
+          <div class="bg-slate-50 border rounded-lg px-3 py-2">
+            <div class="text-[11px] text-slate-500">المستحقات</div>
+            <div id="profileDuesTotal" class="font-bold text-slate-900">0.00</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <div class="text-[11px] text-emerald-700">المدفوعات</div>
+            <div id="profilePaymentsTotal" class="font-bold text-emerald-800">0.00</div>
+          </div>
+          <div class="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            <div class="text-[11px] text-rose-700">المتبقي</div>
+            <div id="profileRemaining" class="font-bold text-rose-800">0.00</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- نماذج إضافة مستحق ودفعة -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form id="formAddDue" class="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/60">
+          <h3 class="font-bold text-sm text-slate-800">+ إضافة مستحق جديد</h3>
+          <input id="dueTitle" type="text" required placeholder="البيان (مثال: تركيب كابل)"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
+          <input id="dueAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
+          <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2 rounded-lg">
+            حفظ المستحق
+          </button>
+        </form>
+
+        <form id="formAddPayment" class="border border-emerald-200 rounded-xl p-4 space-y-3 bg-emerald-50/40">
+          <h3 class="font-bold text-sm text-emerald-900">+ إضافة دفعة جديدة</h3>
+          <input id="paymentNote" type="text" required placeholder="ملاحظة الدفعة (مثال: دفعة نقدية)"
+                 class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
+          <input id="paymentAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ المدفوع"
+                 class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
+          <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-semibold py-2 rounded-lg">
+            حفظ الدفعة
+          </button>
+        </form>
+      </div>
+
+      <!-- تبويبات السجلات -->
+      <div>
+        <div class="flex gap-2 border-b mb-3">
+          <button id="tabDues" class="px-4 py-2 text-sm font-semibold border-b-2 border-slate-900 text-slate-900">سجل المستحقات</button>
+          <button id="tabPayments" class="px-4 py-2 text-sm font-semibold text-slate-500">سجل الدفعات</button>
+        </div>
+        <div id="duesPanel" class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 border-b">
+                <th class="p-2.5">البيان</th>
+                <th class="p-2.5">التاريخ</th>
+                <th class="p-2.5">المبلغ</th>
+                <th class="p-2.5">حذف</th>
+              </tr>
+            </thead>
+            <tbody id="duesTableBody" class="divide-y"></tbody>
+          </table>
+        </div>
+        <div id="paymentsPanel" class="hidden overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 border-b">
+                <th class="p-2.5">الملاحظة</th>
+                <th class="p-2.5">التاريخ</th>
+                <th class="p-2.5">المبلغ</th>
+                <th class="p-2.5">حذف</th>
+              </tr>
+            </thead>
+            <tbody id="paymentsTableBody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- نافذة إضافة شخص -->
+  <div id="addPersonModal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl w-full max-w-md p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base">إضافة شخص جديد</h3>
+        <button id="btnCloseAddPerson" class="text-slate-500 hover:text-slate-900 text-lg">✕</button>
+      </div>
+      <form id="formAddPerson" class="space-y-3">
+        <input id="personName" type="text" required placeholder="الاسم الكامل"
+               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <input id="personPhone" type="text" placeholder="رقم الهاتف (اختياري)"
+               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btnCancelAddPerson" class="px-4 py-2 text-sm rounded-lg bg-slate-100 hover:bg-slate-200">إلغاء</button>
+          <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">حفظ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const KEYS = {
+      persons: 'localdb_persons_v1',
+      dues: 'localdb_dues_v1',
+      payments: 'localdb_payments_v1'
+    };
+
+    const LocalDB = {
+      read(key) {
+        try { return JSON.parse(localStorage.getItem(key) || '[]'); }
+        catch { return []; }
+      },
+      write(key, data) {
+        localStorage.setItem(key, JSON.stringify(data));
+      },
+      getPersons() { return this.read(KEYS.persons); },
+      getDues() { return this.read(KEYS.dues); },
+      getPayments() { return this.read(KEYS.payments); },
+      addPerson(name, phone = '') {
+        const list = this.getPersons();
+        const item = { id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: name.trim(), phone: phone.trim(), createdAt: new Date().toISOString() };
+        list.push(item);
+        this.write(KEYS.persons, list);
+        return item;
+      },
+      deletePerson(personId) {
+        this.write(KEYS.persons, this.getPersons().filter(p => p.id !== personId));
+        this.write(KEYS.dues, this.getDues().filter(d => d.personId !== personId));
+        this.write(KEYS.payments, this.getPayments().filter(pay => pay.personId !== personId));
+      },
+      addDue(personId, title, amount) {
+        const list = this.getDues();
+        const item = { id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), personId, title: title.trim(), amount: Number(amount), date: new Date().toLocaleDateString('ar-LY') };
+        list.push(item);
+        this.write(KEYS.dues, list);
+        return item;
+      },
+      deleteDue(dueId) {
+        this.write(KEYS.dues, this.getDues().filter(d => d.id !== dueId));
+      },
+      addPayment(personId, note, amount) {
+        const list = this.getPayments();
+        const item = { id: 'pay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), personId, note: note.trim(), amount: Number(amount), date: new Date().toLocaleDateString('ar-LY') };
+        list.push(item);
+        this.write(KEYS.payments, list);
+        return item;
+      },
+      deletePayment(paymentId) {
+        this.write(KEYS.payments, this.getPayments().filter(pay => pay.id !== paymentId));
+      },
+      resetAll() {
+        localStorage.removeItem(KEYS.persons);
+        localStorage.removeItem(KEYS.dues);
+        localStorage.removeItem(KEYS.payments);
+      },
+      personSummary(personId) {
+        const duesTotal = this.getDues().filter(d => d.personId === personId).reduce((s, d) => s + Number(d.amount || 0), 0);
+        const paymentsTotal = this.getPayments().filter(p => p.personId === personId).reduce((s, p) => s + Number(p.amount || 0), 0);
+        return { duesTotal, paymentsTotal, remaining: duesTotal - paymentsTotal };
+      }
+    };
+
+    let activePersonId = null;
+    const fmt = n => Number(n || 0).toFixed(2);
+
+    function renderAll() {
+      const persons = LocalDB.getPersons();
+      const dues = LocalDB.getDues();
+      const payments = LocalDB.getPayments();
+
+      document.getElementById('dbCounters').textContent =
+        `الأشخاص: ${persons.length} | المستحقات: ${dues.length} | الدفعات: ${payments.length}`;
+
+      const totalDues = dues.reduce((s, d) => s + Number(d.amount || 0), 0);
+      const totalPayments = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+      document.getElementById('sumDues').textContent = fmt(totalDues);
+      document.getElementById('sumPayments').textContent = fmt(totalPayments);
+      document.getElementById('sumRemaining').textContent = fmt(totalDues - totalPayments);
+
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const filtered = persons.filter(p =>
+        p.name.toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q)
+      );
+
+      const tbody = document.getElementById('personsTableBody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">لا توجد سجلات مطابقة</td></tr>`;
+      } else {
+        tbody.innerHTML = filtered.map(p => {
+          const s = LocalDB.personSummary(p.id);
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="p-3 font-semibold">${escapeHtml(p.name)}</td>
+              <td class="p-3 text-slate-500">${escapeHtml(p.phone || '-')}</td>
+              <td class="p-3">${fmt(s.duesTotal)}</td>
+              <td class="p-3 text-emerald-700">${fmt(s.paymentsTotal)}</td>
+              <td class="p-3 font-bold ${s.remaining > 0 ? 'text-rose-700' : 'text-slate-700'}">${fmt(s.remaining)}</td>
+              <td class="p-3 flex gap-2">
+                <button onclick="openPersonProfile('${p.id}')" class="bg-slate-900 hover:bg-slate-800 text-white text-xs px-3 py-1.5 rounded-lg">فتح الملف</button>
+                <button onclick="deletePersonHandler('${p.id}')" class="bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs px-2.5 py-1.5 rounded-lg">حذف</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      if (activePersonId) renderProfile(activePersonId);
+    }
+
+    function openPersonProfile(personId) {
+      const person = LocalDB.getPersons().find(p => p.id === personId);
+      if (!person) return;
+      activePersonId = personId;
+      document.getElementById('personsView').classList.add('hidden');
+      document.getElementById('personProfileView').classList.remove('hidden');
+      renderProfile(personId);
+    }
+
+    function renderProfile(personId) {
+      const person = LocalDB.getPersons().find(p => p.id === personId);
+      if (!person) return backToList();
+      const s = LocalDB.personSummary(personId);
+      document.getElementById('profileName').textContent = person.name;
+      document.getElementById('profilePhone').textContent = person.phone ? `هاتف: ${person.phone}` : 'بدون رقم هاتف';
+      document.getElementById('profileDuesTotal').textContent = fmt(s.duesTotal);
+      document.getElementById('profilePaymentsTotal').textContent = fmt(s.paymentsTotal);
+      document.getElementById('profileRemaining').textContent = fmt(s.remaining);
+
+      const dues = LocalDB.getDues().filter(d => d.personId === personId);
+      document.getElementById('duesTableBody').innerHTML = dues.length ? dues.map(d => `
+        <tr>
+          <td class="p-2.5">${escapeHtml(d.title)}</td>
+          <td class="p-2.5 text-slate-500">${d.date}</td>
+          <td class="p-2.5 font-semibold">${fmt(d.amount)}</td>
+          <td class="p-2.5"><button onclick="deleteDueHandler('${d.id}')" class="text-rose-700 hover:underline text-xs">حذف</button></td>
+        </tr>
+      `).join('') : `<tr><td colspan="4" class="p-3 text-center text-slate-400">لا توجد مستحقات</td></tr>`;
+
+      const payments = LocalDB.getPayments().filter(pay => pay.personId === personId);
+      document.getElementById('paymentsTableBody').innerHTML = payments.length ? payments.map(pay => `
+        <tr>
+          <td class="p-2.5">${escapeHtml(pay.note)}</td>
+          <td class="p-2.5 text-slate-500">${pay.date}</td>
+          <td class="p-2.5 font-semibold text-emerald-700">${fmt(pay.amount)}</td>
+          <td class="p-2.5"><button onclick="deletePaymentHandler('${pay.id}')" class="text-rose-700 hover:underline text-xs">حذف</button></td>
+        </tr>
+      `).join('') : `<tr><td colspan="4" class="p-3 text-center text-slate-400">لا توجد دفعات</td></tr>`;
+    }
+
+    function backToList() {
+      activePersonId = null;
+      document.getElementById('personProfileView').classList.add('hidden');
+      document.getElementById('personsView').classList.remove('hidden');
+      renderAll();
+    }
+
+    function deletePersonHandler(id) { LocalDB.deletePerson(id); renderAll(); }
+    function deleteDueHandler(id) { LocalDB.deleteDue(id); renderAll(); }
+    function deletePaymentHandler(id) { LocalDB.deletePayment(id); renderAll(); }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // أحداث الواجهة
+    document.getElementById('btnOpenAddPerson').onclick = () => document.getElementById('addPersonModal').classList.remove('hidden');
+    document.getElementById('btnCloseAddPerson').onclick = () => document.getElementById('addPersonModal').classList.add('hidden');
+    document.getElementById('btnCancelAddPerson').onclick = () => document.getElementById('addPersonModal').classList.add('hidden');
+    document.getElementById('btnBackToList').onclick = backToList;
+    document.getElementById('searchInput').oninput = renderAll;
+
+    document.getElementById('formAddPerson').onsubmit = e => {
+      e.preventDefault();
+      const name = document.getElementById('personName').value;
+      const phone = document.getElementById('personPhone').value;
+      const created = LocalDB.addPerson(name, phone);
+      e.target.reset();
+      document.getElementById('addPersonModal').classList.add('hidden');
+      renderAll();
+      openPersonProfile(created.id);
+    };
+
+    document.getElementById('formAddDue').onsubmit = e => {
+      e.preventDefault();
+      if (!activePersonId) return;
+      LocalDB.addDue(activePersonId, document.getElementById('dueTitle').value, document.getElementById('dueAmount').value);
+      e.target.reset();
+      renderAll();
+    };
+
+    document.getElementById('formAddPayment').onsubmit = e => {
+      e.preventDefault();
+      if (!activePersonId) return;
+      LocalDB.addPayment(activePersonId, document.getElementById('paymentNote').value, document.getElementById('paymentAmount').value);
+      e.target.reset();
+      renderAll();
+    };
+
+    document.getElementById('tabDues').onclick = () => {
+      document.getElementById('duesPanel').classList.remove('hidden');
+      document.getElementById('paymentsPanel').classList.add('hidden');
+      document.getElementById('tabDues').className = 'px-4 py-2 text-sm font-semibold border-b-2 border-slate-900 text-slate-900';
+      document.getElementById('tabPayments').className = 'px-4 py-2 text-sm font-semibold text-slate-500';
+    };
+
+    document.getElementById('tabPayments').onclick = () => {
+      document.getElementById('paymentsPanel').classList.remove('hidden');
+      document.getElementById('duesPanel').classList.add('hidden');
+      document.getElementById('tabPayments').className = 'px-4 py-2 text-sm font-semibold border-b-2 border-emerald-700 text-emerald-800';
+      document.getElementById('tabDues').className = 'px-4 py-2 text-sm font-semibold text-slate-500';
+    };
+
+    document.getElementById('btnResetDB').onclick = () => {
+      if (confirm('هل تريد تفريغ جميع البيانات المحلية؟')) {
+        LocalDB.resetAll();
+        backToList();
+      }
+    };
+
+    document.getElementById('btnCloseTestReport').onclick = () => document.getElementById('testReportBox').classList.add('hidden');
+
+    document.getElementById('btnRunAutoTest').onclick = () => {
+      const steps = [];
+      const person = LocalDB.addPerson('مؤيد اختبار', '0910000000');
+      steps.push(`1. إضافة شخص: ${person.name} (${person.id})`);
+      openPersonProfile(person.id);
+      steps.push('2. فتح ملف الشخص بنجاح');
+      LocalDB.addDue(person.id, 'مستحق أول', 1500);
+      steps.push('3. إضافة مستحق بقيمة 1500.00');
+      LocalDB.addPayment(person.id, 'دفعة أولى', 600);
+      steps.push('4. إضافة دفعة بقيمة 600.00');
+      renderAll();
+      const s = LocalDB.personSummary(person.id);
+      const passed = Math.abs(s.remaining - 900) < 0.001;
+      steps.push(`5. التحقق من الرصيد المتبقي: ${fmt(s.remaining)} ${passed ? '(ناجح ✅)' : '(فشل ❌)'}`);
+
+      document.getElementById('testReportList').innerHTML = steps.map(t => `<li class="text-slate-700">${t}</li>`).join('');
+      document.getElementById('testReportBox').classList.remove('hidden');
+    };
+
+    renderAll();
+  </script>
+</body>
+</html>
