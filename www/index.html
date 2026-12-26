@@ -7,205 +7,493 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Kufi Arabic", sans-serif; }
+
+    /* تنسيق الطباعة / حفظ PDF */
+    #printReportArea { display: none; }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 12mm 10mm 16mm 10mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      body > *:not(#printReportArea) {
+        display: none !important;
+      }
+
+      #printReportArea {
+        display: block !important;
+        width: 100%;
+      }
+
+      .page-break {
+        page-break-before: always;
+        break-before: page;
+      }
+
+      .avoid-break {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+
+      th, td {
+        border: 1px solid #cbd5e1;
+        padding: 6px 8px;
+        font-size: 11px;
+        text-align: right;
+      }
+
+      thead {
+        display: table-header-group;
+      }
+
+      .print-footer {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        font-size: 10px;
+        color: #475569;
+        border-top: 1px solid #cbd5e1;
+        padding-top: 4px;
+        display: flex;
+        justify-content: space-between;
+        background: #ffffff;
+      }
+
+      .page-number::after {
+        content: "صفحة " counter(page) " من " counter(pages);
+      }
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen">
-  <!-- الشريط العلوي -->
-  <header class="bg-slate-900 text-white sticky top-0 z-20 shadow">
-    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-lg font-bold">إدارة المستحقات والدفعات</h1>
-        <p class="text-xs text-slate-300" id="dbCounters">الأشخاص: 0 | المستحقات: 0 | الدفعات: 0</p>
+  <!-- شاشة تسجيل الدخول -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4 bg-slate-900">
+    <div class="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5">
+      <div class="text-center space-y-1">
+        <h1 class="text-xl font-bold text-slate-900">تسجيل الدخول — إدارة المستحقات</h1>
+        <p id="authSubtitle" class="text-xs text-slate-500">أدخل اسم المستخدم وكلمة المرور للوصول إلى البيانات</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button id="btnOpenAddPerson" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition">
-          + إضافة شخص
-        </button>
-        <button id="btnRunAutoTest" class="bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold px-3 py-2 rounded-lg transition">
-          تشغيل اختبار آلي شامل
-        </button>
-        <button id="btnResetDB" class="bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
-          تفريغ القاعدة
-        </button>
-      </div>
-    </div>
-  </header>
 
-  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
-    <!-- تقرير الاختبار الآلي -->
-    <section id="testReportBox" class="hidden bg-white border border-amber-300 rounded-xl p-4 shadow-sm">
-      <div class="flex items-center justify-between mb-2">
-        <h2 class="font-bold text-amber-900">نتيجة الاختبار الآلي المتتابع</h2>
-        <button id="btnCloseTestReport" class="text-xs text-slate-500 hover:text-slate-800">إغلاق</button>
-      </div>
-      <ul id="testReportList" class="space-y-1.5 text-sm"></ul>
-    </section>
-
-    <!-- بطاقات الملخص الإجمالي -->
-    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-        <div class="text-xs text-slate-500">إجمالي المستحقات</div>
-        <div id="sumDues" class="text-2xl font-bold text-slate-900 mt-1">0.00</div>
-      </div>
-      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-        <div class="text-xs text-slate-500">إجمالي المدفوعات</div>
-        <div id="sumPayments" class="text-2xl font-bold text-emerald-700 mt-1">0.00</div>
-      </div>
-      <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
-        <div class="text-xs text-slate-500">الرصيد المتبقي الكلي</div>
-        <div id="sumRemaining" class="text-2xl font-bold text-rose-700 mt-1">0.00</div>
-      </div>
-    </section>
-
-    <!-- شريط البحث وقائمة الأشخاص -->
-    <section id="personsView" class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-base font-bold">قائمة الأشخاص (Local Table: persons)</h2>
-        <input id="searchInput" type="text" placeholder="ابحث بالاسم أو الهاتف..."
-               class="w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" />
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm text-right border-collapse">
-          <thead>
-            <tr class="bg-slate-50 text-slate-600 border-b">
-              <th class="p-3">الاسم</th>
-              <th class="p-3">الهاتف</th>
-              <th class="p-3">المستحقات</th>
-              <th class="p-3">المدفوعات</th>
-              <th class="p-3">المتبقي</th>
-              <th class="p-3">الإجراءات</th>
-            </tr>
-          </thead>
-          <tbody id="personsTableBody" class="divide-y"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- واجهة ملف الشخص -->
-    <section id="personProfileView" class="hidden bg-white rounded-xl p-5 shadow-sm border border-slate-200 space-y-5">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+      <form id="formLogin" class="space-y-3">
         <div>
-          <button id="btnBackToList" class="text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-3 py-1.5 rounded-lg mb-2">
-            ← العودة لقائمة الأشخاص
-          </button>
-          <h2 id="profileName" class="text-xl font-bold"></h2>
-          <p id="profilePhone" class="text-sm text-slate-500"></p>
+          <label class="block text-xs text-slate-600 mb-1">اسم المستخدم</label>
+          <input id="loginUsername" type="text" required autocomplete="username"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-600" />
         </div>
-        <div class="grid grid-cols-3 gap-3 text-center">
-          <div class="bg-slate-50 border rounded-lg px-3 py-2">
-            <div class="text-[11px] text-slate-500">المستحقات</div>
-            <div id="profileDuesTotal" class="font-bold text-slate-900">0.00</div>
-          </div>
-          <div class="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-            <div class="text-[11px] text-emerald-700">المدفوعات</div>
-            <div id="profilePaymentsTotal" class="font-bold text-emerald-800">0.00</div>
-          </div>
-          <div class="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-            <div class="text-[11px] text-rose-700">المتبقي</div>
-            <div id="profileRemaining" class="font-bold text-rose-800">0.00</div>
-          </div>
+        <div>
+          <label class="block text-xs text-slate-600 mb-1">كلمة المرور</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-600" />
         </div>
-      </div>
-
-      <!-- نماذج إضافة مستحق ودفعة -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <form id="formAddDue" class="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/60">
-          <h3 class="font-bold text-sm text-slate-800">+ إضافة مستحق جديد</h3>
-          <input id="dueTitle" type="text" required placeholder="البيان (مثال: تركيب كابل)"
-                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
-          <input id="dueAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ"
-                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
-          <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2 rounded-lg">
-            حفظ المستحق
-          </button>
-        </form>
-
-        <form id="formAddPayment" class="border border-emerald-200 rounded-xl p-4 space-y-3 bg-emerald-50/40">
-          <h3 class="font-bold text-sm text-emerald-900">+ إضافة دفعة جديدة</h3>
-          <input id="paymentNote" type="text" required placeholder="ملاحظة الدفعة (مثال: دفعة نقدية)"
-                 class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
-          <input id="paymentAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ المدفوع"
-                 class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
-          <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-semibold py-2 rounded-lg">
-            حفظ الدفعة
-          </button>
-        </form>
-      </div>
-
-      <!-- تبويبات السجلات -->
-      <div>
-        <div class="flex gap-2 border-b mb-3">
-          <button id="tabDues" class="px-4 py-2 text-sm font-semibold border-b-2 border-slate-900 text-slate-900">سجل المستحقات</button>
-          <button id="tabPayments" class="px-4 py-2 text-sm font-semibold text-slate-500">سجل الدفعات</button>
-        </div>
-        <div id="duesPanel" class="overflow-x-auto">
-          <table class="w-full text-sm text-right">
-            <thead>
-              <tr class="bg-slate-50 text-slate-600 border-b">
-                <th class="p-2.5">البيان</th>
-                <th class="p-2.5">التاريخ</th>
-                <th class="p-2.5">المبلغ</th>
-                <th class="p-2.5">حذف</th>
-              </tr>
-            </thead>
-            <tbody id="duesTableBody" class="divide-y"></tbody>
-          </table>
-        </div>
-        <div id="paymentsPanel" class="hidden overflow-x-auto">
-          <table class="w-full text-sm text-right">
-            <thead>
-              <tr class="bg-slate-50 text-slate-600 border-b">
-                <th class="p-2.5">الملاحظة</th>
-                <th class="p-2.5">التاريخ</th>
-                <th class="p-2.5">المبلغ</th>
-                <th class="p-2.5">حذف</th>
-              </tr>
-            </thead>
-            <tbody id="paymentsTableBody" class="divide-y"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- نافذة إضافة شخص -->
-  <div id="addPersonModal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl w-full max-w-md p-5 shadow-xl space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="font-bold text-base">إضافة شخص جديد</h3>
-        <button id="btnCloseAddPerson" class="text-slate-500 hover:text-slate-900 text-lg">✕</button>
-      </div>
-      <form id="formAddPerson" class="space-y-3">
-        <input id="personName" type="text" required placeholder="الاسم الكامل"
-               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-        <input id="personPhone" type="text" placeholder="رقم الهاتف (اختياري)"
-               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" id="btnCancelAddPerson" class="px-4 py-2 text-sm rounded-lg bg-slate-100 hover:bg-slate-200">إلغاء</button>
-          <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">حفظ</button>
-        </div>
+        <p id="authError" class="hidden text-xs text-rose-700 font-semibold"></p>
+        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2.5 rounded-lg transition">
+          دخول
+        </button>
       </form>
+
+      <div id="defaultCredsHint" class="hidden bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 space-y-1">
+        <div class="font-bold">بيانات الدخول الافتراضية (أول تشغيل):</div>
+        <div>اسم المستخدم: <code class="font-mono">admin</code> — كلمة المرور: <code class="font-mono">1234</code></div>
+        <div class="text-[11px] text-amber-800">يُنصح بتغييرها فوراً من زر «الحساب» بعد الدخول.</div>
+      </div>
     </div>
   </div>
+
+  <!-- التطبيق الرئيسي (مخفي حتى تسجيل الدخول) -->
+  <div id="appShell" class="hidden">
+    <!-- الشريط العلوي -->
+    <header class="bg-slate-900 text-white sticky top-0 z-20 shadow">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-lg font-bold">إدارة المستحقات والدفعات</h1>
+          <p class="text-xs text-slate-300" id="dbCounters">الأشخاص: 0 | المستحقات: 0 | الدفعات: 0</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnOpenAddPerson" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition">
+            + إضافة شخص
+          </button>
+          <button id="btnOpenPdfModal" class="bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition">
+            تصدير PDF
+          </button>
+          <button id="btnOpenAccountModal" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
+            الحساب
+          </button>
+          <button id="btnLogout" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
+            خروج
+          </button>
+          <button id="btnRunAutoTest" class="bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold px-3 py-2 rounded-lg transition">
+            اختبار آلي
+          </button>
+          <button id="btnResetDB" class="bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
+            تفريغ القاعدة
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <!-- تقرير الاختبار الآلي -->
+      <section id="testReportBox" class="hidden bg-white border border-amber-300 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-bold text-amber-900">نتيجة الاختبار الآلي المتتابع</h2>
+          <button id="btnCloseTestReport" class="text-xs text-slate-500 hover:text-slate-800">إغلاق</button>
+        </div>
+        <ul id="testReportList" class="space-y-1.5 text-sm"></ul>
+      </section>
+
+      <!-- بطاقات الملخص الإجمالي -->
+      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <div class="text-xs text-slate-500">إجمالي المستحقات</div>
+          <div id="sumDues" class="text-2xl font-bold text-slate-900 mt-1">0.00</div>
+        </div>
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <div class="text-xs text-slate-500">إجمالي المدفوعات</div>
+          <div id="sumPayments" class="text-2xl font-bold text-emerald-700 mt-1">0.00</div>
+        </div>
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <div class="text-xs text-slate-500">الرصيد المتبقي الكلي</div>
+          <div id="sumRemaining" class="text-2xl font-bold text-rose-700 mt-1">0.00</div>
+        </div>
+      </section>
+
+      <!-- شريط البحث وقائمة الأشخاص -->
+      <section id="personsView" class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-base font-bold">قائمة الأشخاص (Local Table: persons)</h2>
+          <input id="searchInput" type="text" placeholder="ابحث بالاسم أو الهاتف..."
+                 class="w-full sm:w-72 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-500" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right border-collapse">
+            <thead>
+              <tr class="bg-slate-50 text-slate-600 border-b">
+                <th class="p-3">الاسم</th>
+                <th class="p-3">الهاتف</th>
+                <th class="p-3">المستحقات</th>
+                <th class="p-3">المدفوعات</th>
+                <th class="p-3">المتبقي</th>
+                <th class="p-3">الإجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="personsTableBody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- واجهة ملف الشخص -->
+      <section id="personProfileView" class="hidden bg-white rounded-xl p-5 shadow-sm border border-slate-200 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+          <div>
+            <div class="flex flex-wrap gap-2 mb-2">
+              <button id="btnBackToList" class="text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-3 py-1.5 rounded-lg">
+                ← العودة لقائمة الأشخاص
+              </button>
+              <button id="btnPrintPersonPdf" class="text-xs bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 rounded-lg font-semibold">
+                طباعة كشف الشخص PDF
+              </button>
+            </div>
+            <h2 id="profileName" class="text-xl font-bold"></h2>
+            <p id="profilePhone" class="text-sm text-slate-500"></p>
+          </div>
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="bg-slate-50 border rounded-lg px-3 py-2">
+              <div class="text-[11px] text-slate-500">المستحقات</div>
+              <div id="profileDuesTotal" class="font-bold text-slate-900">0.00</div>
+            </div>
+            <div class="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+              <div class="text-[11px] text-emerald-700">المدفوعات</div>
+              <div id="profilePaymentsTotal" class="font-bold text-emerald-800">0.00</div>
+            </div>
+            <div class="bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              <div class="text-[11px] text-rose-700">المتبقي</div>
+              <div id="profileRemaining" class="font-bold text-rose-800">0.00</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- نماذج إضافة مستحق ودفعة -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <form id="formAddDue" class="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/60">
+            <h3 class="font-bold text-sm text-slate-800">+ إضافة مستحق جديد</h3>
+            <input id="dueTitle" type="text" required placeholder="البيان (مثال: تركيب كابل)"
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
+            <input id="dueAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ"
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white" />
+            <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold py-2 rounded-lg">
+              حفظ المستحق
+            </button>
+          </form>
+
+          <form id="formAddPayment" class="border border-emerald-200 rounded-xl p-4 space-y-3 bg-emerald-50/40">
+            <h3 class="font-bold text-sm text-emerald-900">+ إضافة دفعة جديدة</h3>
+            <input id="paymentNote" type="text" required placeholder="ملاحظة الدفعة (مثال: دفعة نقدية)"
+                   class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
+            <input id="paymentAmount" type="number" step="0.01" min="0.01" required placeholder="المبلغ المدفوع"
+                   class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white" />
+            <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-semibold py-2 rounded-lg">
+              حفظ الدفعة
+            </button>
+          </form>
+        </div>
+
+        <!-- تبويبات السجلات -->
+        <div>
+          <div class="flex gap-2 border-b mb-3">
+            <button id="tabDues" class="px-4 py-2 text-sm font-semibold border-b-2 border-slate-900 text-slate-900">سجل المستحقات</button>
+            <button id="tabPayments" class="px-4 py-2 text-sm font-semibold text-slate-500">سجل الدفعات</button>
+          </div>
+          <div id="duesPanel" class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 border-b">
+                  <th class="p-2.5">البيان</th>
+                  <th class="p-2.5">التاريخ</th>
+                  <th class="p-2.5">المبلغ</th>
+                  <th class="p-2.5">حذف</th>
+                </tr>
+              </thead>
+              <tbody id="duesTableBody" class="divide-y"></tbody>
+            </table>
+          </div>
+          <div id="paymentsPanel" class="hidden overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 border-b">
+                  <th class="p-2.5">الملاحظة</th>
+                  <th class="p-2.5">التاريخ</th>
+                  <th class="p-2.5">المبلغ</th>
+                  <th class="p-2.5">حذف</th>
+                </tr>
+              </thead>
+              <tbody id="paymentsTableBody" class="divide-y"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- نافذة إضافة شخص -->
+    <div id="addPersonModal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+      <div class="bg-white rounded-xl w-full max-w-md p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-base">إضافة شخص جديد</h3>
+          <button id="btnCloseAddPerson" class="text-slate-500 hover:text-slate-900 text-lg">✕</button>
+        </div>
+        <form id="formAddPerson" class="space-y-3">
+          <input id="personName" type="text" required placeholder="الاسم الكامل"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input id="personPhone" type="text" placeholder="رقم الهاتف (اختياري)"
+                 class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" id="btnCancelAddPerson" class="px-4 py-2 text-sm rounded-lg bg-slate-100 hover:bg-slate-200">إلغاء</button>
+            <button type="submit" class="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">حفظ</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- نافذة تغيير بيانات الحساب -->
+    <div id="accountModal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+      <div class="bg-white rounded-xl w-full max-w-md p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between border-b pb-2">
+          <h3 class="font-bold text-base">تغيير بيانات الدخول</h3>
+          <button id="btnCloseAccountModal" class="text-slate-500 hover:text-slate-900 text-lg">✕</button>
+        </div>
+        <form id="formUpdateAccount" class="space-y-3 text-sm">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">اسم المستخدم الجديد</label>
+            <input id="newUsername" type="text" required
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">كلمة المرور الحالية</label>
+            <input id="currentPassword" type="password" required
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">كلمة المرور الجديدة (4 أحرف على الأقل)</label>
+            <input id="newPassword" type="password" minlength="4" required
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <p id="accountError" class="hidden text-xs text-rose-700 font-semibold"></p>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" id="btnCancelAccountModal" class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200">إلغاء</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">حفظ التغييرات</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- نافذة إعدادات وتصدير PDF -->
+    <div id="pdfSettingsModal" class="hidden fixed inset-0 bg-black/50 z-30 flex items-center justify-center p-4">
+      <div class="bg-white rounded-xl w-full max-w-lg p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between border-b pb-2">
+          <h3 class="font-bold text-base">إعدادات تقرير مستحقات الفريق (PDF)</h3>
+          <button id="btnClosePdfModal" class="text-slate-500 hover:text-slate-900 text-lg">✕</button>
+        </div>
+        <form id="formPdfExport" class="space-y-3 text-sm">
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">اسم الشركة / الجهة</label>
+            <input id="pdfCompany" type="text" value="الشركة الإفريقية الليبية للمقاولات العامة - ALC"
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">المشروع / العقد</label>
+              <input id="pdfProject" type="text" placeholder="مثال: المدار الجديد / Nokia"
+                     class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">المنطقة / القطاع</label>
+              <input id="pdfRegion" type="text" placeholder="مثال: بني وليد / بنغازي"
+                     class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">الفترة الزمنية</label>
+              <input id="pdfPeriod" type="text" placeholder="مثال: ديسمبر 2026"
+                     class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">العملة</label>
+              <input id="pdfCurrency" type="text" value="د.ل"
+                     class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">تصفية الحالة</label>
+              <select id="pdfFilter" class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white">
+                <option value="all">الكل</option>
+                <option value="pending">أصحاب رصيد متبقي فقط</option>
+                <option value="settled">مسوّى بالكامل</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-600 mb-1">ملاحظات إدارية</label>
+            <input id="pdfNotes" type="text" placeholder="مثال: يُعتمد بعد مطابقة السجلات الميدانية"
+                   class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <label class="flex items-center gap-2 pt-1 cursor-pointer">
+            <input id="pdfIncludeDetails" type="checkbox" checked class="rounded border-slate-300" />
+            <span>إرفاق سجل تفصيلي بالمستحقات والدفعات لكل عضو</span>
+          </label>
+          <div class="flex justify-end gap-2 pt-3 border-t">
+            <button type="button" id="btnCancelPdfModal" class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200">إلغاء</button>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">
+              توليد وطباعة PDF
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- منطقة التقرير المخصصة للطباعة / PDF -->
+  <div id="printReportArea"></div>
 
   <script>
     const KEYS = {
       persons: 'localdb_persons_v1',
       dues: 'localdb_dues_v1',
-      payments: 'localdb_payments_v1'
+      payments: 'localdb_payments_v1',
+      pdfMeta: 'localdb_pdf_meta_v1',
+      auth: 'localdb_auth_v1',
+      session: 'localdb_session_v1'
+    };
+
+    async function sha256Hex(text) {
+      const buf = new TextEncoder().encode(text);
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    const AuthManager = {
+      async ensureDefaultAccount() {
+        if (!localStorage.getItem(KEYS.auth)) {
+          const salt = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
+          const hash = await sha256Hex(`${salt}:1234`);
+          localStorage.setItem(KEYS.auth, JSON.stringify({
+            username: 'admin',
+            salt,
+            hash,
+            isDefault: true
+          }));
+        }
+      },
+      getAccount() {
+        try { return JSON.parse(localStorage.getItem(KEYS.auth) || 'null'); }
+        catch { return null; }
+      },
+      async verify(username, password) {
+        const acc = this.getAccount();
+        if (!acc) return false;
+        const hash = await sha256Hex(`${acc.salt}:${password}`);
+        return acc.username.trim().toLowerCase() === username.trim().toLowerCase() && hash === acc.hash;
+      },
+      async updateAccount(newUsername, currentPassword, newPassword) {
+        const ok = await this.verify(this.getAccount()?.username || '', currentPassword);
+        if (!ok) return false;
+        const salt = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
+        const hash = await sha256Hex(`${salt}:${newPassword}`);
+        localStorage.setItem(KEYS.auth, JSON.stringify({
+          username: newUsername.trim(),
+          salt,
+          hash,
+          isDefault: false
+        }));
+        return true;
+      },
+      setLoggedIn(flag) {
+        if (flag) sessionStorage.setItem(KEYS.session, '1');
+        else sessionStorage.removeItem(KEYS.session);
+      },
+      isLoggedIn() {
+        return sessionStorage.getItem(KEYS.session) === '1';
+      }
     };
 
     const LocalDB = {
-      read(key) {
-        try { return JSON.parse(localStorage.getItem(key) || '[]'); }
-        catch { return []; }
+      read(key, fallback = []) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch {
+          return fallback;
+        }
       },
       write(key, data) {
         localStorage.setItem(key, JSON.stringify(data));
       },
-      getPersons() { return this.read(KEYS.persons); },
-      getDues() { return this.read(KEYS.dues); },
-      getPayments() { return this.read(KEYS.payments); },
+      getPersons() { return this.read(KEYS.persons, []); },
+      getDues() { return this.read(KEYS.dues, []); },
+      getPayments() { return this.read(KEYS.payments, []); },
+      getPdfMeta() {
+        return this.read(KEYS.pdfMeta, {
+          company: 'الشركة الإفريقية الليبية للمقاولات العامة - ALC',
+          project: '',
+          region: '',
+          period: '',
+          currency: 'د.ل',
+          notes: ''
+        });
+      },
+      savePdfMeta(meta) { this.write(KEYS.pdfMeta, meta); },
       addPerson(name, phone = '') {
         const list = this.getPersons();
         const item = { id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: name.trim(), phone: phone.trim(), createdAt: new Date().toISOString() };
@@ -251,7 +539,16 @@
     };
 
     let activePersonId = null;
-    const fmt = n => Number(n || 0).toFixed(2);
+    const fmt = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function applyAuthView() {
+      const loggedIn = AuthManager.isLoggedIn();
+      document.getElementById('authScreen').classList.toggle('hidden', loggedIn);
+      document.getElementById('appShell').classList.toggle('hidden', !loggedIn);
+      const acc = AuthManager.getAccount();
+      document.getElementById('defaultCredsHint').classList.toggle('hidden', !acc?.isDefault);
+      if (loggedIn) renderAll();
+    }
 
     function renderAll() {
       const persons = LocalDB.getPersons();
@@ -352,12 +649,329 @@
       return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
 
+    function statusLabel(remaining) {
+      if (remaining > 0.009) return 'متبقي مستحق';
+      if (remaining < -0.009) return 'فائض مدفوع';
+      return 'مسوّى';
+    }
+
+    function buildTeamPdfReport(opts) {
+      const persons = LocalDB.getPersons();
+      const duesAll = LocalDB.getDues();
+      const paymentsAll = LocalDB.getPayments();
+      const currency = opts.currency || 'د.ل';
+      const reportNo = 'RPT-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(Date.now()).slice(-4);
+      const issuedAt = new Date().toLocaleString('ar-LY');
+
+      const rows = persons
+        .map(p => ({ person: p, summary: LocalDB.personSummary(p.id) }))
+        .filter(({ summary }) => {
+          if (opts.filter === 'pending') return summary.remaining > 0.009;
+          if (opts.filter === 'settled') return Math.abs(summary.remaining) <= 0.009;
+          return true;
+        });
+
+      const sumDues = rows.reduce((s, r) => s + r.summary.duesTotal, 0);
+      const sumPay = rows.reduce((s, r) => s + r.summary.paymentsTotal, 0);
+      const sumRem = rows.reduce((s, r) => s + r.summary.remaining, 0);
+
+      const tableRowsHtml = rows.length ? rows.map(({ person, summary }, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td><strong>${escapeHtml(person.name)}</strong></td>
+          <td>${escapeHtml(person.phone || '-')}</td>
+          <td>${fmt(summary.duesTotal)} ${escapeHtml(currency)}</td>
+          <td>${fmt(summary.paymentsTotal)} ${escapeHtml(currency)}</td>
+          <td><strong>${fmt(summary.remaining)} ${escapeHtml(currency)}</strong></td>
+          <td>${statusLabel(summary.remaining)}</td>
+        </tr>
+      `).join('') : `<tr><td colspan="7" style="text-align:center;">لا توجد سجلات مطابقة للفلتر المحدد</td></tr>`;
+
+      let detailsHtml = '';
+      if (opts.includeDetails && rows.length) {
+        const blocks = rows.map(({ person, summary }) => {
+          const pDues = duesAll.filter(d => d.personId === person.id);
+          const pPays = paymentsAll.filter(pay => pay.personId === person.id);
+          return `
+            <div class="avoid-break" style="margin-bottom:14px; border:1px solid #cbd5e1; border-radius:6px; padding:8px;">
+              <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:bold; margin-bottom:6px; background:#f8fafc; padding:5px 8px;">
+                <span>${escapeHtml(person.name)} (${escapeHtml(person.phone || 'بدون هاتف')})</span>
+                <span>المستحق: ${fmt(summary.duesTotal)} | المدفوع: ${fmt(summary.paymentsTotal)} | المتبقي: ${fmt(summary.remaining)} ${escapeHtml(currency)}</span>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <div>
+                  <div style="font-size:11px; font-weight:bold; margin-bottom:3px;">المستحقات (${pDues.length})</div>
+                  <table>
+                    <thead><tr><th>البيان</th><th>التاريخ</th><th>المبلغ</th></tr></thead>
+                    <tbody>
+                      ${pDues.length ? pDues.map(d => `<tr><td>${escapeHtml(d.title)}</td><td>${escapeHtml(d.date)}</td><td>${fmt(d.amount)}</td></tr>`).join('') : '<tr><td colspan="3" style="text-align:center;">لا يوجد</td></tr>'}
+                    </tbody>
+                  </table>
+                </div>
+                <div>
+                  <div style="font-size:11px; font-weight:bold; margin-bottom:3px;">الدفعات (${pPays.length})</div>
+                  <table>
+                    <thead><tr><th>الملاحظة</th><th>التاريخ</th><th>المبلغ</th></tr></thead>
+                    <tbody>
+                      ${pPays.length ? pPays.map(p => `<tr><td>${escapeHtml(p.note)}</td><td>${escapeHtml(p.date)}</td><td>${fmt(p.amount)}</td></tr>`).join('') : '<tr><td colspan="3" style="text-align:center;">لا يوجد</td></tr>'}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        detailsHtml = `
+          <div class="page-break">
+            <h3 style="font-size:14px; font-weight:bold; margin-bottom:8px; border-bottom:1px solid #0f172a; padding-bottom:4px;">
+              ملحق تفصيلي بسجل المستحقات والدفعات
+            </h3>
+            ${blocks}
+          </div>
+        `;
+      }
+
+      return `
+        <div style="border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+          <div>
+            <div style="font-size:16px; font-weight:bold;">${escapeHtml(opts.company || 'كشف مستحقات الفريق')}</div>
+            <div style="font-size:12px; color:#334155; margin-top:2px;">
+              المشروع: ${escapeHtml(opts.project || 'عام')} | المنطقة: ${escapeHtml(opts.region || 'غير محدد')} | الفترة: ${escapeHtml(opts.period || 'كافة الفترات')}
+            </div>
+          </div>
+          <div style="text-align:left; font-size:11px; color:#475569;">
+            <div>رقم التقرير: <strong>${reportNo}</strong></div>
+            <div>تاريخ الإصدار: ${escapeHtml(issuedAt)}</div>
+            <div>الفلتر: ${opts.filter === 'pending' ? 'أصحاب رصيد متبقي' : opts.filter === 'settled' ? 'مسوّى بالكامل' : 'الكل'}</div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px;" class="avoid-break">
+          <div style="border:1px solid #cbd5e1; padding:7px; border-radius:6px; background:#f8fafc;">
+            <div style="font-size:10px; color:#64748b;">عدد الأعضاء</div>
+            <div style="font-size:14px; font-weight:bold;">${rows.length}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1; padding:7px; border-radius:6px; background:#f8fafc;">
+            <div style="font-size:10px; color:#64748b;">إجمالي المستحقات</div>
+            <div style="font-size:14px; font-weight:bold;">${fmt(sumDues)} ${escapeHtml(currency)}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1; padding:7px; border-radius:6px; background:#f0fdf4;">
+            <div style="font-size:10px; color:#15803d;">إجمالي المدفوعات</div>
+            <div style="font-size:14px; font-weight:bold; color:#166534;">${fmt(sumPay)} ${escapeHtml(currency)}</div>
+          </div>
+          <div style="border:1px solid #cbd5e1; padding:7px; border-radius:6px; background:#fef2f2;">
+            <div style="font-size:10px; color:#b91c1c;">الرصيد المتبقي</div>
+            <div style="font-size:14px; font-weight:bold; color:#991b1b;">${fmt(sumRem)} ${escapeHtml(currency)}</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th>#</th>
+              <th>الاسم</th>
+              <th>الهاتف</th>
+              <th>المستحقات</th>
+              <th>المدفوعات</th>
+              <th>المتبقي</th>
+              <th>الحالة</th>
+            </tr>
+          </thead>
+          <tbody>${tableRowsHtml}</tbody>
+          <tfoot>
+            <tr style="background:#f8fafc; font-weight:bold;">
+              <td colspan="3">الإجمالي الكلي</td>
+              <td>${fmt(sumDues)} ${escapeHtml(currency)}</td>
+              <td>${fmt(sumPay)} ${escapeHtml(currency)}</td>
+              <td>${fmt(sumRem)} ${escapeHtml(currency)}</td>
+              <td>-</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        ${opts.notes ? `<div style="margin-top:10px; font-size:11px; color:#334155;"><strong>ملاحظات:</strong> ${escapeHtml(opts.notes)}</div>` : ''}
+
+        <div class="avoid-break" style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:26px; font-size:11px; text-align:center;">
+          <div style="border-top:1px dashed #64748b; padding-top:6px;">إعداد / قائد الفريق</div>
+          <div style="border-top:1px dashed #64748b; padding-top:6px;">المراجعة المالية</div>
+          <div style="border-top:1px dashed #64748b; padding-top:6px;">الاعتماد والختم</div>
+        </div>
+
+        ${detailsHtml}
+
+        <div class="print-footer">
+          <span>${escapeHtml(opts.company || 'تطبيق إدارة المستحقات')} — سري للاستخدام الإداري</span>
+          <span class="page-number"></span>
+        </div>
+      `;
+    }
+
+    function buildPersonPdfReport(personId) {
+      const person = LocalDB.getPersons().find(p => p.id === personId);
+      if (!person) return '';
+      const meta = LocalDB.getPdfMeta();
+      const currency = meta.currency || 'د.ل';
+      const summary = LocalDB.personSummary(personId);
+      const dues = LocalDB.getDues().filter(d => d.personId === personId);
+      const pays = LocalDB.getPayments().filter(pay => pay.personId === personId);
+      const issuedAt = new Date().toLocaleString('ar-LY');
+
+      return `
+        <div style="border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:12px; display:flex; justify-content:space-between;">
+          <div>
+            <div style="font-size:16px; font-weight:bold;">كشف مستحقات ودفعات فردي</div>
+            <div style="font-size:12px; color:#334155;">${escapeHtml(meta.company || '')}</div>
+          </div>
+          <div style="text-align:left; font-size:11px; color:#475569;">
+            <div>تاريخ الإصدار: ${escapeHtml(issuedAt)}</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px; font-size:12px;">
+          <strong>الاسم:</strong> ${escapeHtml(person.name)} &nbsp;|&nbsp;
+          <strong>الهاتف:</strong> ${escapeHtml(person.phone || '-')}
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px;">
+          <div style="border:1px solid #cbd5e1; padding:8px; border-radius:6px;">المستحقات: <strong>${fmt(summary.duesTotal)} ${escapeHtml(currency)}</strong></div>
+          <div style="border:1px solid #cbd5e1; padding:8px; border-radius:6px;">المدفوعات: <strong>${fmt(summary.paymentsTotal)} ${escapeHtml(currency)}</strong></div>
+          <div style="border:1px solid #cbd5e1; padding:8px; border-radius:6px;">المتبقي: <strong>${fmt(summary.remaining)} ${escapeHtml(currency)}</strong></div>
+        </div>
+
+        <h3 style="font-size:13px; font-weight:bold; margin-bottom:6px;">سجل المستحقات</h3>
+        <table style="margin-bottom:14px;">
+          <thead><tr><th>البيان</th><th>التاريخ</th><th>المبلغ</th></tr></thead>
+          <tbody>
+            ${dues.length ? dues.map(d => `<tr><td>${escapeHtml(d.title)}</td><td>${escapeHtml(d.date)}</td><td>${fmt(d.amount)} ${escapeHtml(currency)}</td></tr>`).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد مستحقات</td></tr>'}
+          </tbody>
+        </table>
+
+        <h3 style="font-size:13px; font-weight:bold; margin-bottom:6px;">سجل الدفعات</h3>
+        <table>
+          <thead><tr><th>الملاحظة</th><th>التاريخ</th><th>المبلغ</th></tr></thead>
+          <tbody>
+            ${pays.length ? pays.map(p => `<tr><td>${escapeHtml(p.note)}</td><td>${escapeHtml(p.date)}</td><td>${fmt(p.amount)} ${escapeHtml(currency)}</td></tr>`).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد دفعات</td></tr>'}
+          </tbody>
+        </table>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:32px; font-size:11px; text-align:center;">
+          <div style="border-top:1px dashed #64748b; padding-top:6px;">توقيع المستلم / إقرار التحويل</div>
+          <div style="border-top:1px dashed #64748b; padding-top:6px;">الاعتماد المالي</div>
+        </div>
+
+        <div class="print-footer">
+          <span>كشف فردي — ${escapeHtml(person.name)}</span>
+          <span class="page-number"></span>
+        </div>
+      `;
+    }
+
+    function triggerPrint(html) {
+      const container = document.getElementById('printReportArea');
+      container.innerHTML = html;
+      setTimeout(() => window.print(), 120);
+    }
+
+    // أحداث المصادقة
+    document.getElementById('formLogin').onsubmit = async e => {
+      e.preventDefault();
+      const u = document.getElementById('loginUsername').value;
+      const p = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('authError');
+      const ok = await AuthManager.verify(u, p);
+      if (!ok) {
+        errEl.textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      document.getElementById('loginPassword').value = '';
+      AuthManager.setLoggedIn(true);
+      applyAuthView();
+    };
+
+    document.getElementById('btnLogout').onclick = () => {
+      AuthManager.setLoggedIn(false);
+      applyAuthView();
+    };
+
+    document.getElementById('btnOpenAccountModal').onclick = () => {
+      const acc = AuthManager.getAccount();
+      document.getElementById('newUsername').value = acc?.username || '';
+      document.getElementById('currentPassword').value = '';
+      document.getElementById('newPassword').value = '';
+      document.getElementById('accountError').classList.add('hidden');
+      document.getElementById('accountModal').classList.remove('hidden');
+    };
+    document.getElementById('btnCloseAccountModal').onclick = () => document.getElementById('accountModal').classList.add('hidden');
+    document.getElementById('btnCancelAccountModal').onclick = () => document.getElementById('accountModal').classList.add('hidden');
+
+    document.getElementById('formUpdateAccount').onsubmit = async e => {
+      e.preventDefault();
+      const u = document.getElementById('newUsername').value;
+      const cur = document.getElementById('currentPassword').value;
+      const next = document.getElementById('newPassword').value;
+      const errEl = document.getElementById('accountError');
+      const ok = await AuthManager.updateAccount(u, cur, next);
+      if (!ok) {
+        errEl.textContent = 'كلمة المرور الحالية غير صحيحة';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      document.getElementById('accountModal').classList.add('hidden');
+      applyAuthView();
+      alert('تم تحديث اسم المستخدم وكلمة المرور بنجاح');
+    };
+
     // أحداث الواجهة
     document.getElementById('btnOpenAddPerson').onclick = () => document.getElementById('addPersonModal').classList.remove('hidden');
     document.getElementById('btnCloseAddPerson').onclick = () => document.getElementById('addPersonModal').classList.add('hidden');
     document.getElementById('btnCancelAddPerson').onclick = () => document.getElementById('addPersonModal').classList.add('hidden');
     document.getElementById('btnBackToList').onclick = backToList;
     document.getElementById('searchInput').oninput = renderAll;
+
+    document.getElementById('btnOpenPdfModal').onclick = () => {
+      const meta = LocalDB.getPdfMeta();
+      document.getElementById('pdfCompany').value = meta.company || '';
+      document.getElementById('pdfProject').value = meta.project || '';
+      document.getElementById('pdfRegion').value = meta.region || '';
+      document.getElementById('pdfPeriod').value = meta.period || '';
+      document.getElementById('pdfCurrency').value = meta.currency || 'د.ل';
+      document.getElementById('pdfNotes').value = meta.notes || '';
+      document.getElementById('pdfSettingsModal').classList.remove('hidden');
+    };
+    document.getElementById('btnClosePdfModal').onclick = () => document.getElementById('pdfSettingsModal').classList.add('hidden');
+    document.getElementById('btnCancelPdfModal').onclick = () => document.getElementById('pdfSettingsModal').classList.add('hidden');
+
+    document.getElementById('formPdfExport').onsubmit = e => {
+      e.preventDefault();
+      const opts = {
+        company: document.getElementById('pdfCompany').value.trim(),
+        project: document.getElementById('pdfProject').value.trim(),
+        region: document.getElementById('pdfRegion').value.trim(),
+        period: document.getElementById('pdfPeriod').value.trim(),
+        currency: document.getElementById('pdfCurrency').value.trim() || 'د.ل',
+        filter: document.getElementById('pdfFilter').value,
+        notes: document.getElementById('pdfNotes').value.trim(),
+        includeDetails: document.getElementById('pdfIncludeDetails').checked
+      };
+      LocalDB.savePdfMeta({
+        company: opts.company,
+        project: opts.project,
+        region: opts.region,
+        period: opts.period,
+        currency: opts.currency,
+        notes: opts.notes
+      });
+      document.getElementById('pdfSettingsModal').classList.add('hidden');
+      triggerPrint(buildTeamPdfReport(opts));
+    };
+
+    document.getElementById('btnPrintPersonPdf').onclick = () => {
+      if (!activePersonId) return;
+      triggerPrint(buildPersonPdfReport(activePersonId));
+    };
 
     document.getElementById('formAddPerson').onsubmit = e => {
       e.preventDefault();
@@ -412,23 +1026,4 @@
     document.getElementById('btnRunAutoTest').onclick = () => {
       const steps = [];
       const person = LocalDB.addPerson('مؤيد اختبار', '0910000000');
-      steps.push(`1. إضافة شخص: ${person.name} (${person.id})`);
-      openPersonProfile(person.id);
-      steps.push('2. فتح ملف الشخص بنجاح');
-      LocalDB.addDue(person.id, 'مستحق أول', 1500);
-      steps.push('3. إضافة مستحق بقيمة 1500.00');
-      LocalDB.addPayment(person.id, 'دفعة أولى', 600);
-      steps.push('4. إضافة دفعة بقيمة 600.00');
-      renderAll();
-      const s = LocalDB.personSummary(person.id);
-      const passed = Math.abs(s.remaining - 900) < 0.001;
-      steps.push(`5. التحقق من الرصيد المتبقي: ${fmt(s.remaining)} ${passed ? '(ناجح ✅)' : '(فشل ❌)'}`);
-
-      document.getElementById('testReportList').innerHTML = steps.map(t => `<li class="text-slate-700">${t}</li>`).join('');
-      document.getElementById('testReportBox').classList.remove('hidden');
-    };
-
-    renderAll();
-  </script>
-</body>
-</html>
+      steps.push(`1. إضافة شخص: ${person.name} ($
