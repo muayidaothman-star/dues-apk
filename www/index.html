@@ -107,7 +107,7 @@
 
       <div id="defaultCredsHint" class="hidden bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 space-y-1">
         <div class="font-bold">بيانات الدخول الافتراضية (أول تشغيل):</div>
-        <div>اسم المستخدم: <code class="font-mono">admin</code> — كلمة المرور: <code class="font-mono">1234</code></div>
+        <div>اسم المستخدم: <code class="font-mono">muayid.alkaseh</code> — كلمة المرور: <code class="font-mono">123456</code></div>
         <div class="text-[11px] text-amber-800">يُنصح بتغييرها فوراً من زر «الحساب» بعد الدخول.</div>
       </div>
     </div>
@@ -413,23 +413,48 @@
       dues: 'localdb_dues_v1',
       payments: 'localdb_payments_v1',
       pdfMeta: 'localdb_pdf_meta_v1',
-      auth: 'localdb_auth_v1',
-      session: 'localdb_session_v1'
+      auth: 'localdb_auth_v2',
+      session: 'localdb_session_v2'
     };
 
+    const DEFAULT_CREDS = {
+      username: 'muayid.alkaseh',
+      password: '123456'
+    };
+
+    function fastHashHex(text) {
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        h1 ^= c;
+        h1 = Math.imul(h1, 0x01000193);
+        h2 = (h2 + c + ((h2 << 5) - h2)) >>> 0;
+      }
+      return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+    }
+
     async function sha256Hex(text) {
-      const buf = new TextEncoder().encode(text);
-      const digest = await crypto.subtle.digest('SHA-256', buf);
-      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      try {
+        if (window.crypto && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+          const buf = new TextEncoder().encode(text);
+          const digest = await crypto.subtle.digest('SHA-256', buf);
+          return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch {
+        // fallback below
+      }
+      return 'fb_' + fastHashHex(text);
     }
 
     const AuthManager = {
       async ensureDefaultAccount() {
-        if (!localStorage.getItem(KEYS.auth)) {
-          const salt = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
-          const hash = await sha256Hex(`${salt}:1234`);
+        const existing = this.getAccount();
+        if (!existing || !existing.hash || !existing.salt) {
+          const salt = 'alc_salt_v2';
+          const hash = await sha256Hex(`${salt}:${DEFAULT_CREDS.password}`);
           localStorage.setItem(KEYS.auth, JSON.stringify({
-            username: 'admin',
+            username: DEFAULT_CREDS.username,
             salt,
             hash,
             isDefault: true
@@ -441,18 +466,22 @@
         catch { return null; }
       },
       async verify(username, password) {
+        await this.ensureDefaultAccount();
         const acc = this.getAccount();
         if (!acc) return false;
-        const hash = await sha256Hex(`${acc.salt}:${password}`);
-        return acc.username.trim().toLowerCase() === username.trim().toLowerCase() && hash === acc.hash;
+        const u = String(username || '').trim().toLowerCase();
+        const p = String(password || '').trim();
+        const hash = await sha256Hex(`${acc.salt}:${p}`);
+        return acc.username.trim().toLowerCase() === u && hash === acc.hash;
       },
       async updateAccount(newUsername, currentPassword, newPassword) {
-        const ok = await this.verify(this.getAccount()?.username || '', currentPassword);
+        const acc = this.getAccount();
+        const ok = await this.verify(acc?.username || '', currentPassword);
         if (!ok) return false;
-        const salt = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
-        const hash = await sha256Hex(`${salt}:${newPassword}`);
+        const salt = 'alc_salt_' + Date.now().toString(36);
+        const hash = await sha256Hex(`${salt}:${String(newPassword || '').trim()}`);
         localStorage.setItem(KEYS.auth, JSON.stringify({
-          username: newUsername.trim(),
+          username: String(newUsername || '').trim(),
           salt,
           hash,
           isDefault: false
@@ -1009,21 +1038,4 @@
 
     document.getElementById('tabPayments').onclick = () => {
       document.getElementById('paymentsPanel').classList.remove('hidden');
-      document.getElementById('duesPanel').classList.add('hidden');
-      document.getElementById('tabPayments').className = 'px-4 py-2 text-sm font-semibold border-b-2 border-emerald-700 text-emerald-800';
-      document.getElementById('tabDues').className = 'px-4 py-2 text-sm font-semibold text-slate-500';
-    };
-
-    document.getElementById('btnResetDB').onclick = () => {
-      if (confirm('هل تريد تفريغ جميع البيانات المحلية؟')) {
-        LocalDB.resetAll();
-        backToList();
-      }
-    };
-
-    document.getElementById('btnCloseTestReport').onclick = () => document.getElementById('testReportBox').classList.add('hidden');
-
-    document.getElementById('btnRunAutoTest').onclick = () => {
-      const steps = [];
-      const person = LocalDB.addPerson('مؤيد اختبار', '0910000000');
-      steps.push(`1. إضافة شخص: ${person.name} ($
+      document.get
