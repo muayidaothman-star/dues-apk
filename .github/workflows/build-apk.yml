@@ -1,47 +1,157 @@
-name: Build Android APK
-
+name: Build APK
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
-
+  push:
+    paths: [index.html, .github/workflows/apk.yml]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "21"
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Add Android platform & sync web assets
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Create signing key once
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
+          if [ ! -f alc.keystore ]; then
+            keytool -genkeypair -keystore alc.keystore -storepass android -keypass android -alias alc -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=ALC"
+            git config user.name github-actions
+            git config user.email github-actions@github.com
+            git add alc.keystore
+            git commit -m "Add signing key"
+            git push
           fi
-          npx cap copy android
-
-      - name: Build Debug APK
+      - name: Create Android project
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          mkdir -p app/src/main/java/com/alc/team app/src/main/assets
+          cp index.html app/src/main/assets/
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.alc.team'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.alc.team'
+                  minSdk 29
+                  targetSdk 34
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+                  versionName '1.0'
+              }
+              signingConfigs { debug {
+                  storeFile rootProject.file('alc.keystore')
+                  storePassword 'android'
+                  keyAlias 'alc'
+                  keyPassword 'android'
+              } }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="ALC" android:allowBackup="true"
+                android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/alc/team/MainActivity.java <<'EOF'
+          package com.alc.team;
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+          import android.app.Activity;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.*;
+          import java.io.*;
+          import java.nio.charset.StandardCharsets;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+              private ValueCallback<Uri[]> picker;
+
+              @Override protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().setStatusBarColor(0xFF0B1F3A);
+                  web = new WebView(this);
+                  setContentView(web);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.addJavascriptInterface(new Bridge(), "Android");
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                          if (picker != null) picker.onReceiveValue(null);
+                          picker = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType(String.join(",", params.getAcceptTypes()).contains("image") ? "image/*" : "*/*");
+                          startActivityForResult(i, 1);
+                          return true;
+                      }
+                  });
+                  try (InputStream in = getAssets().open("index.html")) {
+                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                      web.loadDataWithBaseURL("https://alc.local/", new String(out.toByteArray(), StandardCharsets.UTF_8), "text/html", "UTF-8", null);
+                  } catch (IOException e) { throw new RuntimeException(e); }
+              }
+
+              @Override protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 1 && picker != null) {
+                      picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                      picker = null;
+                  }
+              }
+
+              @Override public void onBackPressed() {
+                  web.evaluateJavascript("(function(){var m=document.getElementById('modal'),b=document.getElementById('back');"
+                      + "if(!m.classList.contains('hidden')){m.classList.add('hidden');return true}"
+                      + "if(!b.classList.contains('hidden')){b.click();return true}return false})()",
+                      handled -> { if (!"true".equals(handled)) finish(); });
+              }
+
+              class Bridge {
+                  @JavascriptInterface public String save(String name, String mime, String data, boolean share) {
+                      try {
+                          ContentValues v = new ContentValues();
+                          v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                          v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                          v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                          Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                          try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                              out.write(Base64.decode(data, Base64.DEFAULT));
+                          }
+                          if (!share) return "تم الحفظ في مجلد التنزيلات";
+                          Intent i = new Intent(Intent.ACTION_SEND).setType(mime)
+                              .putExtra(Intent.EXTRA_STREAM, uri)
+                              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          runOnUiThread(() -> startActivity(Intent.createChooser(i, name)));
+                          return "";
+                      } catch (Exception e) { return "تعذر الحفظ: " + e.getMessage(); }
+                  }
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ALC-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
