@@ -139,6 +139,10 @@ function entryForm(type,x){
 /* ===== ملف التصدير: روابط حقيقية يضغطها المستخدم ===== */
 let lastUrl;
 function deliver(blob,name){
+ if(window.Android){const r=new FileReader();r.onload=()=>{const b64=r.result.split(',')[1];
+  sheet(`<h2>الملف جاهز ✓</h2><p style="margin:10px 4px;color:var(--mut)">${esc(name)}</p><div class="btns"><button class="btn p" id="asave">${icon('save')}حفظ</button><button class="btn gr" id="ashare">${icon('up')}مشاركة</button><button class="btn" data-a="close">إغلاق</button></div>`);
+  const go=share=>{const msg=Android.save(name,blob.type,b64,share);if(msg)alert(msg)};
+  $('asave').onclick=()=>go(false);$('ashare').onclick=()=>go(true)};r.readAsDataURL(blob);return}
  if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=URL.createObjectURL(blob);
  const file=new File([blob],name,{type:blob.type}),share=navigator.canShare?.({files:[file]});
  sheet(`<h2>الملف جاهز ✓</h2><p style="margin:10px 4px;color:var(--mut)">${esc(name)}</p><div class="btns"><a class="btn p" href="${lastUrl}" download="${esc(name)}">${icon('save')}تنزيل</a>${share?`<button class="btn gr" id="share">${icon('up')}مشاركة</button>`:''}<button class="btn" data-a="close">إغلاق</button></div>`);
